@@ -78,10 +78,6 @@ class Game:
             print(f"It's a {winner_count}-way tie between {", ".join(winners)}, with a score of {self.winning_score}")
             
 
-
-
-
-
     def play_turn(self, player, declare_or_draw):
         if declare_or_draw == "declare":
             self.declared = player
@@ -115,6 +111,7 @@ class Game:
 
             self.bin.append(drawn)
             if swap_available:
+                self.discard_opportunity()
                 self.offer_swap(player, drawn.value)
                 #offer a swap based on drawn
                 pass
@@ -153,7 +150,7 @@ class Game:
         else:
             raise ValueError("Cannot make a swap with value other than 11 or 12.")
         
-        print(f"You discarded a {rank}, which means you can make {swap_type}.")
+        print(f"{player.name}, you discarded a {rank}. This means you can make {swap_type}.")
         use_or_ignore = self.input_use_ignore()
 
         if use_or_ignore == "use":
@@ -174,8 +171,18 @@ class Game:
                 opp_card = victim.hand[opp_card_index]
                 
             if rank == "Jack":
+                print(f"Your card: {own_card}.\n{victim.name}'s card: {opp_card}")
+                swap_or_retain = self.input_swap_retain()
+                if swap_or_retain == "swap":
+                    pass
+                elif swap_or_retain == "retain":
+                    print("Swap terminated.")
+                    return None
+                else:
+                    raise ValueError("You must either swap or retain your card.")
+                
                 #present both cards to player
-                #ask if they want to continue with the stop
+                #ask if they want to continue with the swap
                 #if yes - pass
                 #if no - exit func
                 pass
@@ -189,9 +196,10 @@ class Game:
         else:
             raise ValueError("You must either use or ignore the swap.")
 
+
     def discard_opportunity(self):
         if not self.game_in_progress:
-            return "You can no longer discard as the game has finished"
+            return "You can no longer discard as the game has finished."
         players_not_out = self.list_players_not_out()
         for player in players_not_out:
             self.individual_discard(player)
@@ -291,9 +299,9 @@ class Game:
         decision = input("Enter 'use' to use this card's action. Enter 'ignore' to ignore its action.")
         return decision
 
-    #swap or retain own card (for seen swaps) THIS NEEDS CHANGING
+    #swap or retain own card (for seen swaps)
     def input_swap_retain(self):
-        decision = input("Enter 'swap' to swap your card with your opponent's. Enter 'retain' not to keep your card.")
+        decision = input("Enter 'swap' to swap cards with your opponent. Enter 'retain' to keep your card.")
         return decision
 
     #select a card from a hand
