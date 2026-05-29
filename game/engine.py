@@ -271,7 +271,8 @@ class Game:
                         self.play_turn(player, draw_or_declare)
                         self.discard_opportunity()
                 else:
-                    self.end()
+                    break
+        self.end()
 
 
 
