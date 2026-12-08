@@ -2,16 +2,27 @@ from game.card import Suit, Value, Card
 from game.deck import Deck
 from game.player import Player
 
+#do I even need turnmanager?
+class TurnManager:
+    def __init__(self, player_count):
+        self.round_number = 0
+        self.current_player_index = -1
+        self.player_count = player_count
+
+    
+    def next_round(self):
+        self.round_number += 1
+
+    def next_player(self):
+        self.current_player_index = (self.current_player_index + 1) % self.player_count
+
 class Game:
     def __init__(self, player_names):
-        """
-        handles game setup
-        """        
         #define key attributes & check players are valid
         self.player_names = player_names
         self.player_count = len(player_names)
 
-        self._valid_players_check(player_names)
+        self._validate_players(player_names)
 
         self.game_in_progress = True
         self.declared = None
@@ -25,8 +36,10 @@ class Game:
         self.players = [Player(pn) for pn in player_names]
         self._deal_initial_hands()
 
+        self.turn_manager = TurnManager(self.player_count)
 
-    def _valid_players_check(self, player_names):
+
+    def _validate_players(self, player_names):
         #check that a valid number of players was entered
         if self.player_count == 0:
             raise ValueError("Please enter at least 1 player name.")
@@ -49,17 +62,21 @@ class Game:
             print(f"{p}'s hand: {p.hand}")
 
 
-    #print player hands and scores, determine the winner, and end the game
     def end(self):
         #announce that the game is over & who declared
         print(f"Game over. {self.declared} declared.")
 
         #determine & announce scores & winners
-        winners = self._determine_winners()  
+        winners = self._get_winners()  
         self._announce_scores(winners)
-            
-
-    def _determine_winners(self):
+        
+    
+    def _declare(self,player):
+        self.declared = player
+        self.game_in_progress = False
+    
+    
+    def _get_winners(self):
         self.final_scores = [int(player.score()) for player in self.players]
         self.winning_score = min(self.final_scores)
         winner_list = [str(player) for player in self.players if player.score() == self.winning_score]
@@ -78,49 +95,45 @@ class Game:
             print(f"It's a {winner_count}-way tie between {", ".join(winners)}, with a score of {self.winning_score}")
             
 
-    def play_turn(self, player, declare_or_draw):
-        if declare_or_draw == "declare":
-            self.declared = player
-            self.game_in_progress = False
-            return None
-
-        elif declare_or_draw == "draw":
-            self._check_deck_empty()
-
-            drawn = self.deck.draw_card()
-            print(f"You drew {drawn}.")
-            swap_available = False
-
-            while True:
-                keep_or_discard = self.input_keep_discard()
-                swap_index = self._after_drawing(keep_or_discard)
-                if swap_index == -1:
-                    if drawn.value in [11,12]:
-                        swap_available = True
-                    break
-
-                elif 0 <= swap_index <= 5:
-                    #case where player wishes to keep in exchange for one of their own
-                    if self.check_position_filled(player, swap_index):
-                        drawn, player.hand[swap_index] = player.hand[swap_index], drawn
-                        break
-                    else:
-                        pass
-                else:
-                    raise ValueError("Swap index must be integer, -1 <= index <= 5")
-
-            self.bin.append(drawn)
-            if swap_available:
-                self.discard_opportunity()
-                self.offer_swap(player, drawn.value)
-                #offer a swap based on drawn
-                pass
-
+    def play_or_declare(self, player):
+        draw_or_declare = self.input_draw_declare(player)
+        if draw_or_declare == "draw":
+            self.play_turn(player)
+        
+        elif draw_or_declare == "declare":
+            self._declare(player)
         else:
-            raise ValueError("You must either draw or declare.")
+            raise ValueError("You must either draw a card or declare.")
 
 
-    def _check_deck_empty(self):
+    def play_turn(self, player: Player):
+        self._ensure_deck_not_empty()
+        drawn = self.deck.draw_card()
+        print(f"You drew {drawn}.")
+        swap_available = False
+
+        destination = self._get_drawn_destination()
+
+        if destination == 0 and drawn.value in [11.12]:
+            swap_available = True
+
+        self._send_drawn(player, drawn, destination)
+
+        if swap_available:
+            self.discard_opportunity()
+            self.offer_swap(player, drawn.value)
+            #need to finish swap process here
+            #use_or_ignore = self.input_use_ignore
+            #if use_or_ignore == "use":
+                #self.use_swap(player, value)
+
+            #elif:
+            #else:
+
+    def _ensure_deck_not_empty(self):
+        """
+        if the deck is empty, shuffle the bin into a new deck
+        """
         if len(self.deck.cards) == 0:
             print("Deck is empty. Shuffling the bin into a new deck.")
             for i in range(len(self.bin)):
@@ -128,19 +141,40 @@ class Game:
             self.deck.shuffle()
             
 
-    def _after_drawing(self, keep_or_discard):
+    def _get_drawn_destination(self):
+        keep_or_discard = self.input_keep_discard()
+
         if keep_or_discard == "keep":
             print("You must choose a card from your own hand to swap out.")
-            swap_index = self.input_select_card() - 1
-            return swap_index
-        
+            destination = self.input_select_card()
+            
         elif keep_or_discard == "discard":
-            return -1
+            destination = 0
+        
         else:
             raise ValueError("You must either keep or discard.")
 
+        return destination
 
-    def offer_swap(self, player, value: int):
+
+    def _send_drawn(self, player, drawn, destination):
+        if destination == 0:
+            pass
+
+        elif 1 <= destination <= 6:
+            index = destination - 1
+            if self._validate_position_filled(player, index):
+                drawn, player.hand[index] = player.hand[index], drawn
+            else:
+                raise ValueError("You must choose a position containing a card.")
+            
+        else:
+            raise ValueError("Destination must be integer, 0 -- 6. inclusive.")
+
+        self.bin.append(drawn)
+
+
+    def offer_swap(self, player: Player, value: int):
         if value == 11:
             rank = "Jack"
             swap_type = "a seen swap"
@@ -148,93 +182,81 @@ class Game:
             rank = "Queen"
             swap_type = "an unseen swap"
         else:
+            #pass
             raise ValueError("Cannot make a swap with value other than 11 or 12.")
         
         print(f"{player.name}, you discarded a {rank}. This means you can make {swap_type}.")
         use_or_ignore = self.input_use_ignore()
+        return use_or_ignore
+    
+        #rest into new function
+        #use_or_ignore = self.offer_swap(player, value)
+        #if use_or_ignore == use: self.use_swap(player, value)
+        #elif use_or_ignore == ignore: something else
 
-        if use_or_ignore == "use":
-            own_card = None
-            opp_card = None
 
-            print("You must now choose a player to swap with.")
-            victim = self.input_select_player(player)
+    def use_swap(self, player: Player, value: int):
 
-            while own_card == None:
-                print("You must choose a card from your own hand.")
-                own_card_index = self.input_select_card() - 1
-                own_card = player.hand[own_card_index]
+        own_card = None
+        opp_card = None
 
-            while opp_card == None:
-                print("You must choose a card from your opponent's hand.")
-                opp_card_index = self.input_select_card() - 1
-                opp_card = victim.hand[opp_card_index]
-                
-            if rank == "Jack":
-                print(f"Your card: {own_card}.\n{victim.name}'s card: {opp_card}")
-                swap_or_retain = self.input_swap_retain()
-                if swap_or_retain == "swap":
-                    pass
-                elif swap_or_retain == "retain":
-                    print("Swap terminated.")
-                    return None
-                else:
-                    raise ValueError("You must either swap or retain your card.")
-                
-                #present both cards to player
-                #ask if they want to continue with the swap
-                #if yes - pass
-                #if no - exit func
-                pass
+        print("You must now choose a player to swap with.")
+        victim = self.input_select_player(player)
 
-            player.hand[own_card_index] = opp_card
-            victim.hand[opp_card_index] = own_card
-            print("Swap successful!")
+        print("You must choose a card from your own hand.")
+        own_card_index = self.input_select_card() - 1
 
-        elif use_or_ignore == "ignore":
+        print("You must choose a card from your opponent's hand.")
+        opp_card_index = self.input_select_card() - 1
+
+        own_card = player.hand[own_card_index]
+        opp_card = victim.hand[opp_card_index]
+
+        if value == 11:
+            print(f"Your card: {own_card}.\n{victim.name}'s card: {opp_card}")
+
+        print("Do you wish to fulfil the swap?")
+        swap_or_retain = self.input_swap_retain()
+
+        if swap_or_retain == "swap":
+            pass
+        elif swap_or_retain == "retain":
+            print("Swap terminated.")
             return None
         else:
-            raise ValueError("You must either use or ignore the swap.")
-
+            raise ValueError("You must either swap or retain your card.")
+        
+        player.hand[own_card_index] = opp_card
+        victim.hand[opp_card_index] = own_card
+        print("Swap successful!")        
+    
 
     def discard_opportunity(self):
         if not self.game_in_progress:
             return "You can no longer discard as the game has finished."
-        players_not_out = self.list_players_not_out()
+        players_not_out = self._get_players_not_out()
         for player in players_not_out:
-            self.individual_discard(player)
+            self.offer_discard(player)
 
 
-    def list_players_not_out(self):
+    def _get_players_not_out(self):
         players_not_out = [p for p in self.players if  not p.is_out]
         return players_not_out
 
 
-    def individual_discard(self, player: Player):
+    def offer_discard(self, player: Player):
         print(f"{player.name}, you may now discard on {self.bin[-1]}")
-        discard_or_skip = None
-        while True:
+
+        while not player.is_out:
             discard_or_skip = self.input_discard_skip()
             if discard_or_skip == "skip":
                 break
             elif discard_or_skip == "discard":
                 discard_index = self.input_select_card() - 1
-                discard = player.hand[discard_index]
-
-                if self.check_position_filled(player, discard_index):
-                    if self.check_discard_valid(discard):
-                        self.discard_from_hand(player, discard_index)
-                        print("You may now discard again")
-
-                    else:
-                        print(f"You tried to discard illegally. You're out!")
-                        player.is_out = True
-                        break
-                else:
-                    print(f"No card found in position {discard_index + 1}")
+                self._attempt_discard(player, discard_index)
 
 
-    def check_discard_valid(self, discard):
+    def _validate_discard(self, discard):
         if len(self.bin) == 0:
             return False
         elif discard.value == self.bin[-1].value:
@@ -242,7 +264,8 @@ class Game:
         else:
             return False
 
-    def check_position_filled(self, player: Player, index: int):
+
+    def _validate_position_filled(self, player: Player, index: int):
         test = player.hand[index]
         if test == None:
             return False
@@ -250,9 +273,24 @@ class Game:
             return True
         else:
             raise TypeError(f"Object of type {type(test)} found where expecting NoneType or Card.")
-        
 
-    def discard_from_hand(self, player, discard_index):
+        
+    def _attempt_discard(self, player, discard_index):
+        discard = player.hand[discard_index]
+        if self._validate_position_filled(player, discard_index):
+            if self._validate_discard(discard):
+                self._single_discard(player, discard_index)
+                print("You may now discard again")
+
+            else:
+                print(f"You tried to discard illegally. You're out!")
+                player.is_out = True
+                
+        else:
+            print(f"No card found in position {discard_index + 1}")        
+
+
+    def _single_discard(self, player, discard_index):
         discard = player.hand[discard_index]
         player.hand[discard_index] = None
         self.bin.append(discard)
@@ -262,13 +300,14 @@ class Game:
     #runs the methods of the game in the correct logical order
     def run(self):
         while self.game_in_progress:
+            self.turn_manager.next_round()
             for player in self.players:
                 if self.game_in_progress:
+                    self.turn_manager.next_player()
                     if player.is_out:
                         pass
                     else:
-                        draw_or_declare = self.input_draw_declare(player)
-                        self.play_turn(player, draw_or_declare)
+                        self.play_or_declare(player)
                         self.discard_opportunity()
                 else:
                     break
